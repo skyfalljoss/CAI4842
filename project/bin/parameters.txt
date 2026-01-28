@@ -1,0 +1,5 @@
+baboon.pgm baboon_dark.pgm decreaseB 128 50
+image.pgm image_dark.pgm decreaseB 128 50
+image-2.pgm image-2_dark.pgm decreaseB 128 50
+baboon.pgm baboon_high-threshold.pgm decreaseB 200 50
+baboon.pgm baboon_high-reduction.pgm decreaseB 128 100
