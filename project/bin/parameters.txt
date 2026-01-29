@@ -1,5 +1,2 @@
-baboon.pgm baboon_dark.pgm decreaseB 128 50
-image.pgm image_dark.pgm decreaseB 128 50
-image-2.pgm image-2_dark.pgm decreaseB 128 50
-baboon.pgm baboon_high-threshold.pgm decreaseB 200 50
-baboon.pgm baboon_high-reduction.pgm decreaseB 128 100
+baboon.pgm output_gray.pgm 3 0 0 100 binarize 128 150 150 80 add 50 250 250 100 scaleRotate 1.5 45
+baboon.pgm output_aug.pgm 2 10 10 100 addGreyRotate 40 90 120 120 100 rotate 180
