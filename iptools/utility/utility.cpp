@@ -26,19 +26,6 @@ void utility::addGrey(image &src, image &tgt, int value) {
     }
 }
 
-/* Standard Add Grey - modified for ROI [Req 2b] */
-void utility::addGreyROI(image &src, image &tgt, int x, int y, int s, int value) {
-	// Iterate only within ROI boundaries
-	for (int i = x; i < x + s; i++) {
-		for (int j = y; j < y + s; j++) {
-			// Check bounds just in case, though iptool should handle it
-			if(src.isInbounds(i, j)) {
-				tgt.setPixel(i, j, checkValue(src.getPixel(i, j) + value));
-			}
-		}
-	}
-}
-
 /*-----------------------------------------------------------------------**/
 void utility::binarize(image &src, image &tgt, int threshold) {
   tgt.resize(src.getNumberOfRows(), src.getNumberOfColumns());
@@ -50,19 +37,6 @@ void utility::binarize(image &src, image &tgt, int threshold) {
         tgt.setPixel(i, j, MAXRGB);
     }
   }
-}
-
-void binarizeROI(image &src, image &tgt, int x, int y, int s, int threshold){
-	for (int i = x; i < x + s; i++) {
-		for (int j = y; j < y + s; j++) {
-			if(src.isInbounds(i, j)) {
-				if (src.getPixel(i, j) < threshold)
-					tgt.setPixel(i, j, MINRGB);
-				else
-					tgt.setPixel(i, j, MAXRGB);
-			}
-		}
-	}
 }
 
 
@@ -91,30 +65,6 @@ void utility::scale(image &src, image &tgt, float ratio) {
   }
 }
 
-void scaleROI(image &src, image &tgt, int x, int y, int s, float ratio){
-	// Center of ROI
-	float cx = x + s / 2.0;
-	float cy = y + s / 2.0;
-
-	for (int i = x; i < x + s; i++) {
-		for (int j = y; j < y + s; j++) {
-			// Inverse Mapping: Calculate where pixel (i,j) comes from
-			float src_i = (i - cx) / ratio + cx;
-			float src_j = (j - cy) / ratio + cy;
-
-			// Nearest Neighbor
-			int nn_i = (int)src_i;
-			int nn_j = (int)src_j;
-
-			if (nn_i >= x && nn_i < x + s && nn_j >= y && nn_j < y + s) {
-				tgt.setPixel(i, j, src.getPixel(nn_i, nn_j));
-			} else {
-				// Out of bounds (zoomed out), set to black or defined color
-				tgt.setPixel(i, j, 0); 
-			}
-		}
-	}
-}
 
 /*-----------------------------------------------------------------------**/
 void utility::conditionalDecrease(image &src, image &tgt, int threshold,
@@ -151,51 +101,97 @@ void utility::conditionalDecrease(image &src, image &tgt, int threshold,
 }
 
 /*-----------------------------------------------------------------------**/
-void utility::binarizeROI(image &src, image &tgt, int x, int y, int s,
-                          int threshold) {
-  // Note: tgt should already be a copy of src from the main loop
-  for (int i = x; i < x + s; i++) {
-    for (int j = y; j < y + s; j++) {
-      if (src.getPixel(i, j) < threshold)
-        tgt.setPixel(i, j, MINRGB);
-      else
-        tgt.setPixel(i, j, MAXRGB);
-    }
-  }
+/* HW1 Helper: Check if ROI is inside image */
+bool utility::isInsideImage(int x, int y, int s, int rows, int cols) {
+	return (x >= 0 && y >= 0 && (x + s) <= rows && (y + s) <= cols);
 }
 
-void utility::rotateROI(image &src, image &tgt, int x, int y, int s,
-                        int angle) {
-  float rads = angle * PI / 180.0;
+/*-----------------------------------------------------------------------**/
+/* HW1 Helper: Check intersection between two squares */
+bool utility::isROIOverlap(int x1, int y1, int s1, int x2, int y2, int s2) {
+	// If one rectangle is to the left of the other
+	if (x1 + s1 <= x2 || x2 + s2 <= x1) return false;
+	// If one rectangle is above the other
+	if (y1 + s1 <= y2 || y2 + s2 <= y1) return false;
+	return true; // They overlap
+}
+
+/*-----------------------------------------------------------------------**/
+/* HW1: Standard functions restricted to ROI */
+
+void utility::addGreyROI(image &src, image &tgt, int x, int y, int s, int value) {
+	for (int i = x; i < x + s; i++) {
+		for (int j = y; j < y + s; j++) {
+			tgt.setPixel(i, j, checkValue(src.getPixel(i, j) + value));
+		}
+	}
+}
+
+void utility::binarizeROI(image &src, image &tgt, int x, int y, int s, int threshold) {
+	for (int i = x; i < x + s; i++) {
+		for (int j = y; j < y + s; j++) {
+			if (src.getPixel(i, j) < threshold)
+				tgt.setPixel(i, j, MINRGB);
+			else
+				tgt.setPixel(i, j, MAXRGB);
+		}
+	}
+}
+
+/*-----------------------------------------------------------------------**/
+/* HW1: Augmentation (Process + Rotate) */
+
+// Generic Rotation Helper
+void utility::rotateROI(image &src, image &tgt, int x, int y, int s, float angle) {
+	float rads = angle * PI / 180.0;
 	float cx = x + s / 2.0;
 	float cy = y + s / 2.0;
-	float cos_a = cos(-rads); // Inverse mapping requires negative angle
+	float cos_a = cos(-rads); // Inverse mapping
 	float sin_a = sin(-rads);
-
-	// Create a temporary copy to avoid reading overwritten pixels if modifying in-place
-	// (Though iptool sends a fresh copy of src, so src is safe to read)
 
 	for (int i = x; i < x + s; i++) {
 		for (int j = y; j < y + s; j++) {
-			// Inverse mapping coordinates relative to center
-			float u = i - cx;
+			float u = i - cx; 
 			float v = j - cy;
+			// Inverse Rotate
+			int src_i = (int)(u * cos_a - v * sin_a + cx);
+			int src_j = (int)(u * sin_a + v * cos_a + cy);
 
-			// Rotate backwards
-			float src_u = u * cos_a - v * sin_a;
-			float src_v = u * sin_a + v * cos_a;
-
-			int src_i = (int)(src_u + cx);
-			int src_j = (int)(src_v + cy);
-
-			// Check if source pixel is within the ROI
 			if (src_i >= x && src_i < x + s && src_j >= y && src_j < y + s) {
-				// Copy all channels (supports Color and Gray)
-				for(int c=0; c<3; c++) {
-					tgt.setPixel(i, j, c, src.getPixel(src_i, src_j, c));
-				}
+				for(int c=0; c<3; c++) tgt.setPixel(i, j, c, src.getPixel(src_i, src_j, c));
 			} else {
-				// Fill empty corners with black [Req 4b - attempt]
+				for(int c=0; c<3; c++) tgt.setPixel(i, j, c, 0); // Fill background
+			}
+		}
+	}
+}
+
+/*-----------------------------------------------------------------------**/
+/* HW1: Scale Up then Rotate */
+void utility::scaleRotateROI(image &src, image &tgt, int x, int y, int s, float ratio, float angle) {
+	float rads = angle * PI / 180.0;
+	float cx = x + s / 2.0;
+	float cy = y + s / 2.0;
+	float cos_a = cos(-rads); 
+	float sin_a = sin(-rads);
+
+	for (int i = x; i < x + s; i++) {
+		for (int j = y; j < y + s; j++) {
+			float u = i - cx; 
+			float v = j - cy;
+			
+			// 1. Inverse Rotate
+			float rot_u = u * cos_a - v * sin_a;
+			float rot_v = u * sin_a + v * cos_a;
+			
+			// 2. Inverse Scale (src = rot / ratio)
+			// If ratio > 1 (zoom in), we pick pixels closer to center
+			int src_i = (int)(rot_u / ratio + cx);
+			int src_j = (int)(rot_v / ratio + cy);
+
+			if (src_i >= x && src_i < x + s && src_j >= y && src_j < y + s) {
+				for(int c=0; c<3; c++) tgt.setPixel(i, j, c, src.getPixel(src_i, src_j, c));
+			} else {
 				for(int c=0; c<3; c++) tgt.setPixel(i, j, c, 0);
 			}
 		}
@@ -203,8 +199,8 @@ void utility::rotateROI(image &src, image &tgt, int x, int y, int s,
 }
 
 /*-----------------------------------------------------------------------**/
-/* Scale and Rotate [Req 3b] */
-void utility::scaleRotate(image &src, image &tgt, int x, int y, int s, float ratio, float angle) {
+/* HW1: Add Brightness then Rotate */
+void utility::addGreyRotateROI(image &src, image &tgt, int x, int y, int s, int value, float angle) {
 	float rads = angle * PI / 180.0;
 	float cx = x + s / 2.0;
 	float cy = y + s / 2.0;
@@ -213,22 +209,65 @@ void utility::scaleRotate(image &src, image &tgt, int x, int y, int s, float rat
 
 	for (int i = x; i < x + s; i++) {
 		for (int j = y; j < y + s; j++) {
-			float u = i - cx;
-			float v = j - cy;
+			int src_i = (int)((i - cx) * cos_a - (j - cy) * sin_a + cx);
+			int src_j = (int)((i - cx) * sin_a + (j - cy) * cos_a + cy);
 
-			// Inverse Rotate
-			float rot_u = u * cos_a - v * sin_a;
-			float rot_v = u * sin_a + v * cos_a;
+			if (src_i >= x && src_i < x + s && src_j >= y && src_j < y + s) {
+				// Apply brightness to the fetched pixel
+				int val = src.getPixel(src_i, src_j) + value;
+				tgt.setPixel(i, j, checkValue(val));
+			} else {
+				tgt.setPixel(i, j, 0);
+			}
+		}
+	}
+}
 
-			// Inverse Scale (Apply scaling to the rotated coordinates)
-			float src_i = (rot_u / ratio) + cx;
-			float src_j = (rot_v / ratio) + cy;
+/*-----------------------------------------------------------------------**/
+/* HW1: Multiply Color then Rotate */
+void utility::multColorRotateROI(image &src, image &tgt, int x, int y, int s, float value, float angle) {
+	float rads = angle * PI / 180.0;
+	float cx = x + s / 2.0;
+	float cy = y + s / 2.0;
+	float cos_a = cos(-rads);
+	float sin_a = sin(-rads);
 
-			int nn_i = (int)src_i;
-			int nn_j = (int)src_j;
+	for (int i = x; i < x + s; i++) {
+		for (int j = y; j < y + s; j++) {
+			int src_i = (int)((i - cx) * cos_a - (j - cy) * sin_a + cx);
+			int src_j = (int)((i - cx) * sin_a + (j - cy) * cos_a + cy);
 
-			if (nn_i >= x && nn_i < x + s && nn_j >= y && nn_j < y + s) {
-				for(int c=0; c<3; c++) tgt.setPixel(i, j, c, src.getPixel(nn_i, nn_j, c));
+			if (src_i >= x && src_i < x + s && src_j >= y && src_j < y + s) {
+				for (int c = 0; c < 3; c++) {
+					int val = (int)(src.getPixel(src_i, src_j, c) * value);
+					tgt.setPixel(i, j, c, checkValue(val));
+				}
+			} else {
+				for(int c=0; c<3; c++) tgt.setPixel(i, j, c, 0);
+			}
+		}
+	}
+}
+
+	/*-----------------------------------------------------------------------**/
+/* HW1: Add Color then Rotate */
+void utility::addColorRotateROI(image &src, image &tgt, int x, int y, int s, int value, float angle) {
+	float rads = angle * PI / 180.0;
+	float cx = x + s / 2.0;
+	float cy = y + s / 2.0;
+	float cos_a = cos(-rads);
+	float sin_a = sin(-rads);
+
+	for (int i = x; i < x + s; i++) {
+		for (int j = y; j < y + s; j++) {
+			int src_i = (int)((i - cx) * cos_a - (j - cy) * sin_a + cx);
+			int src_j = (int)((i - cx) * sin_a + (j - cy) * cos_a + cy);
+
+			if (src_i >= x && src_i < x + s && src_j >= y && src_j < y + s) {
+				for (int c = 0; c < 3; c++) {
+					int val = src.getPixel(src_i, src_j, c) + value;
+					tgt.setPixel(i, j, c, checkValue(val));
+				}
 			} else {
 				for(int c=0; c<3; c++) tgt.setPixel(i, j, c, 0);
 			}
@@ -237,17 +276,24 @@ void utility::scaleRotate(image &src, image &tgt, int x, int y, int s, float rat
 }
 
 
-// Color functions
-static void addColorROI(image &src, image &tgt, int x, int y, int s, int ac, int angle){
-	for(int i = 0; i < s; i++){
-		for(int j = 0; j < s; j++){
-			int src_val = src.getPixel(x + i, y + j);
-			if(angle == 90)
-				tgt.setPixel(x + j, y + (s - 1 - i), src_val);
-			else if(angle == 180)
-				tgt.setPixel(x + (s - 1 - i), y + (s - 1 - j), src_val);
-			else if(angle == 270)
-				tgt.setPixel(x + (s - 1 - j), y + i, src_val);
+/* Scale ROI (Zoom) without changing image size */
+void utility::scaleROI(image &src, image &tgt, int x, int y, int s, float ratio){
+	float cx = x + s / 2.0;
+	float cy = y + s / 2.0;
+
+	for (int i = x; i < x + s; i++) {
+		for (int j = y; j < y + s; j++) {
+			// Inverse mapping: find which pixel (i,j) maps to
+			int src_i = (int)((i - cx) / ratio + cx);
+			int src_j = (int)((j - cy) / ratio + cy);
+
+			if (src_i >= x && src_i < x + s && src_j >= y && src_j < y + s) {
+				for(int c=0; c<3; c++) 
+                    tgt.setPixel(i, j, c, src.getPixel(src_i, src_j, c));
+			} else {
+				// Fill background (black) for zoomed out areas
+				for(int c=0; c<3; c++) tgt.setPixel(i, j, c, 0); 
+			}
 		}
 	}
 }
